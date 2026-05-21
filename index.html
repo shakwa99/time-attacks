@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Time Attack</title>
+
+<style>
+body{
+margin:0;
+background:#111;
+color:white;
+font-family:Arial;
+text-align:center;
+}
+
+.loginBox{
+width:300px;
+margin:70px auto;
+background:#222;
+padding:20px;
+border-radius:15px;
+border:2px solid #00ff88;
+}
+
+input{
+width:90%;
+padding:10px;
+margin:8px;
+border-radius:8px;
+border:none;
+font-size:16px;
+}
+
+button,select{
+padding:10px;
+margin:5px;
+font-size:16px;
+border-radius:8px;
+border:none;
+cursor:pointer;
+}
+
+button{background:#00ff88}
+
+#game{display:none}
+
+.board{
+width:650px;
+max-width:95vw;
+margin:auto;
+display:grid;
+grid-template-columns:repeat(10,1fr);
+gap:2px;
+}
+
+.cell{
+aspect-ratio:1;
+background:#222;
+border:1px solid #444;
+display:flex;
+justify-content:center;
+align-items:center;
+position:relative;
+}
+
+.p1::after{content:"🔵";position:absolute;bottom:2px}
+.p2::after{content:"🔴";position:absolute;top:2px}
+.p3::after{content:"🟢";position:absolute;left:2px}
+
+#message{
+width:80%;
+max-width:600px;
+margin:10px auto;
+padding:10px;
+background:#222;
+border:2px solid #00ff88;
+min-height:60px;
+}
+
+#challengeButtons{display:none}
+
+.logout{background:red;color:white}
+</style>
+</head>
+
+<body>
+
+<div id="loginPage" class="loginBox">
+<h2>🔐 تسجيل الدخول</h2>
+<input id="user" placeholder="اسم المستخدم">
+<input id="pass" type="password" placeholder="كلمة المرور">
+<button onclick="login()">دخول</button>
+</div>
+
+<div id="game">
+
+<h1>🎲 Time Attack</h1>
+
+<div id="welcome"></div>
+<div id="rank"></div>
+<div id="adminPanel"></div>
+
+<button class="logout" onclick="logout()">خروج</button>
+
+<br>
+
+<select id="players">
+<option value="1">1 لاعب</option>
+<option value="2">2 لاعبين</option>
+<option value="3">3 لاعبين</option>
+</select>
+
+<button onclick="startGame()">ابدأ</button>
+<button onclick="rollDice()">🎲 رمي</button>
+
+<div id="message">ابدأ اللعبة</div>
+
+<div id="challengeButtons">
+<button onclick="done()">✅ عملت</button>
+<button onclick="fail()">❌ ما عملتش</button>
+</div>
+
+<div class="board" id="board"></div>
+
+</div>
+
+<script>
+
+let owner = "ahmedramy";
+let leaders = ["soly", "ali", "ahmedramy"];
+
+let users = JSON.parse(localStorage.getItem("users")||"{}");
+let currentUser="";
+
+let playerCount=1;
+let current=0;
+let positions=[1,1,1];
+let waiting=false;
+let challengePlayer=0;
+
+const snakes={17:7,35:12,64:42,98:79};
+const ladders={5:20,11:30,28:50,71:92};
+
+const challenges=["قف على رجل","5 قفزات","قول 3 دول","10 تصفيقات","غنّي"];
+
+let board=document.getElementById("board");
+
+// ---------- LOGIN ----------
+function login(){
+let u=document.getElementById("user").value;
+let p=document.getElementById("pass").value;
+
+if(!u||!p)return;
+
+if(!users[u]){
+users[u]={pass:p,wins:0};
+}
+
+if(users[u].pass!==p){
+alert("كلمة السر غلط");
+return;
+}
+
+currentUser=u;
+localStorage.setItem("currentUser",u);
+
+showGame();
+}
+
+function logout(){
+localStorage.removeItem("currentUser");
+location.reload();
+}
+
+// ---------- ROLES ----------
+function isOwner(){
+return currentUser===owner;
+}
+
+function isLeader(){
+return leaders.includes(currentUser) || isOwner();
+}
+
+// ---------- GAME START FIX ----------
+window.onload=function(){
+
+board.innerHTML="";
+
+for(let i=100;i>=1;i--){
+let c=document.createElement("div");
+c.className="cell";
+c.id="c"+i;
+c.textContent=i;
+board.appendChild(c);
+}
+
+let u=localStorage.getItem("currentUser");
+if(u) showGame();
+
+draw();
+};
+
+// ---------- SHOW GAME ----------
+function showGame(){
+
+let u=localStorage.getItem("currentUser");
+if(!u)return;
+
+currentUser=u;
+
+document.getElementById("loginPage").style.display="none";
+document.getElementById("game").style.display="block";
+
+let role="👤 Player";
+
+if(u===owner) role="👑 Owner";
+else if(leaders.includes(u)) role="🛡️ Leader";
+
+document.getElementById("welcome").innerHTML=
+"👋 أهلاً "+u+" | "+role;
+
+updateRank();
+
+if(isLeader()) showAdmin();
+}
+
+// ---------- ADMIN ----------
+function showAdmin(){
+
+let html="👑 لوحة التحكم:<br><br>";
+
+if(isOwner()){
+html+=`
+<button onclick="resetGame()">🔄 إعادة اللعبة</button>
+<hr>
+`;
+}
+
+if(isLeader()){
+html+=`
+<button onclick="skipTurn()">⏭️ تخطي الدور</button>
+`;
+}
+
+document.getElementById("adminPanel").innerHTML=html;
+}
+
+// ---------- OWNER/LEADER ----------
+function resetGame(){
+positions=[1,1,1];
+current=0;
+draw();
+show("🔄 تم إعادة اللعبة");
+}
+
+function skipTurn(){
+current++;
+if(current>=playerCount)current=0;
+show("⏭️ تم تخطي الدور");
+}
+
+// ---------- RANK ----------
+function updateRank(){
+
+let arr=Object.keys(users).map(u=>({name:u,w:users[u].wins||0}));
+arr.sort((a,b)=>b.w-a.w);
+
+let html="🏆 الرتب:<br>";
+arr.forEach((x,i)=>{
+html+=(i+1)+" - "+x.name+" ("+x.w+")<br>";
+});
+
+document.getElementById("rank").innerHTML=html;
+}
+
+// ---------- GAME ----------
+function show(msg){
+document.getElementById("message").innerHTML=msg;
+}
+
+function draw(){
+
+document.querySelectorAll(".cell").forEach(c=>{
+c.classList.remove("p1","p2","p3");
+});
+
+document.getElementById("c"+positions[0]).classList.add("p1");
+if(playerCount>=2)document.getElementById("c"+positions[1]).classList.add("p2");
+if(playerCount>=3)document.getElementById("c"+positions[2]).classList.add("p3");
+}
+
+function startGame(){
+playerCount=parseInt(document.getElementById("players").value);
+positions=[1,1,1];
+current=0;
+draw();
+show("🎮 بدأت اللعبة");
+}
+
+function next(){
+current++;
+if(current>=playerCount)current=0;
+}
+
+function rollDice(){
+
+if(waiting)return;
+
+let dice=Math.floor(Math.random()*6)+1;
+positions[current]+=dice;
+if(positions[current]>100)positions[current]=100;
+
+let msg="🎲 لاعب "+(current+1)+" رمى "+dice;
+
+if(snakes[positions[current]]){
+positions[current]=snakes[positions[current]];
+msg+="<br>🐍 ثعبان!";
+}
+
+if(ladders[positions[current]]){
+positions[current]=ladders[positions[current]];
+msg+="<br>🪜 سلم!";
+}
+
+draw();
+
+if(positions[current]==100){
+
+show("🏆 اللاعب "+(current+1)+" فاز!");
+
+users[currentUser].wins++;
+localStorage.setItem("users",JSON.stringify(users));
+updateRank();
+return;
+}
+
+if(Math.random()<0.4){
+challengePlayer=current;
+waiting=true;
+
+let ch=challenges[Math.floor(Math.random()*challenges.length)];
+
+document.getElementById("challengeButtons").style.display="block";
+
+show(msg+"<br><br>⏳ "+ch);
+return;
+}
+
+show(msg);
+next();
+}
+
+// ---------- CHALLENGE ----------
+function done(){
+waiting=false;
+document.getElementById("challengeButtons").style.display="none";
+show("✅ نجح");
+next();
+}
+
+function fail(){
+waiting=false;
+document.getElementById("challengeButtons").style.display="none";
+
+positions[challengePlayer]-=2;
+if(positions[challengePlayer]<1)positions[challengePlayer]=1;
+
+draw();
+show("❌ فشل ورجع خانتين");
+next();
+}
+
+</script>
+
+</body>
+</html>
